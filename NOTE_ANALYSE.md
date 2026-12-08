@@ -16,13 +16,13 @@ L'analyse porte sur :
 
 ## 3. Chiffre d'affaires global
 
-Le chiffre d'affaires total calculé est de **5 268,78 €**.
+Le chiffre d'affaires total calculé est de 5 268,78 €.
 
 Ce résultat est obtenu en multipliant les quantités vendues par les prix des produits, puis en additionnant les montants.
 
 ## 4. Analyse par produit
 
-Le Produit D génère le chiffre d'affaires le plus élevé avec **1 679,79 €**.
+Le Produit D génère le chiffre d'affaires le plus élevé avec 1 679,79 €.
 
 Il est suivi par :
 
@@ -35,7 +35,7 @@ Le Produit D représente le principal contributeur au chiffre d'affaires.
 
 ## 5. Analyse géographique
 
-Lyon présente le chiffre d'affaires le plus élevé avec **1 059,79 €**.
+Lyon présente le chiffre d'affaires le plus élevé avec 1 059,79 €.
 
 Marseille arrive en deuxième position avec 1 009,73 €.
 
