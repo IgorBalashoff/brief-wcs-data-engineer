@@ -1,0 +1,8 @@
+
+services:
+  app:
+    build: .
+    container_name: wcs_sales_analysis
+    volumes:
+      - ./data:/app/data
+    restart: "no"
