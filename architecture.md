@@ -1,23 +1,28 @@
-
-# Architecture du projet — Analyse des ventes PME
+# Architecture du projet — Analyse des ventes d'une PME
 
 ## 1. Vue d'ensemble
 
-Le projet repose sur un pipeline ETL exécuté dans un conteneur Docker.
+Le projet repose sur un pipeline ETL développé en Python, utilisant SQLite pour le stockage des données et Docker pour l'exécution de l'application.
 
-## 2. Schéma d'architecture
+L'objectif est de transformer des fichiers CSV en données structurées et exploitables pour l'analyse commerciale.
+
+## 2. Architecture du pipeline ETL
 
 ```mermaid
 flowchart TD
-    A["Fichiers CSV<br/>magasins.csv<br/>produits.csv<br/>ventes.csv"]
+    A["Sources de données CSV<br/>magasins.csv<br/>produits.csv<br/>ventes.csv"]
+
     B["Docker Compose"]
     C["Conteneur Python"]
-    D["Extraction des données"]
-    E["Transformation et validation"]
-    F["Chargement ETL"]
-    G[("Base SQLite<br/>ventes.db")]
-    H["Requêtes SQL"]
-    I["Résultats d'analyse<br/>Chiffre d'affaires<br/>Produits et villes"]
+
+    D["EXTRACT<br/>Lecture et vérification des fichiers"]
+    E["TRANSFORM<br/>Traitement et contrôle des données"]
+    F["LOAD<br/>Importation dans SQLite"]
+
+    G[("Base de données SQLite<br/>ventes.db")]
+
+    H["Requêtes SQL<br/>analysis.sql"]
+    I["Résultats analytiques"]
 
     A --> B
     B --> C
@@ -31,25 +36,84 @@ flowchart TD
 
 ## 3. Composants techniques
 
-- CSV : fichiers sources des magasins, produits et ventes.
-- Docker Compose : configuration et lancement du conteneur.
-- Python : extraction, transformation et chargement des données.
-- SQLite : stockage des données relationnelles.
-- SQL : calcul des indicateurs commerciaux.
-- Volume Docker : conservation de la base SQLite dans le dossier `data/`.
+| Composant | Rôle |
+|---|---|
+| CSV | Sources des données commerciales |
+| Python | Développement du pipeline ETL |
+| SQLite | Stockage des données relationnelles |
+| SQL | Analyse et calcul des indicateurs |
+| Dockerfile | Construction de l'image Docker |
+| Docker Compose | Configuration et lancement du conteneur |
+| Volume Docker | Persistance de la base SQLite |
 
-## 4. Flux de données
+## 4. Organisation de la base de données
 
-1. Les fichiers CSV sont placés dans le dossier `data/`.
-2. Docker Compose lance le conteneur Python.
-3. Python lit et vérifie les fichiers sources.
-4. Les données sont chargées dans SQLite.
-5. Les doublons de ventes sont ignorés.
-6. Les requêtes SQL calculent les indicateurs commerciaux.
-7. Les résultats sont enregistrés dans la base de données.
+La base SQLite contient les tables suivantes :
 
-## 5. Persistance des données
+- **magasins** : informations sur les magasins et leurs villes.
+- **produits** : références, noms, prix et stocks des produits.
+- **ventes** : transactions commerciales, dates, quantités et références.
+- **resultats_analyse** : stockage des résultats analytiques.
 
-La base SQLite est conservée dans `data/ventes.db`.
+Les relations entre les tables permettent de relier les ventes aux magasins et aux produits.
 
-Le montage du dossier `data/` permet de conserver les données après l'arrêt du conteneur.
+## 5. Processus de traitement des données
+
+### Étape 1 — Extraction
+
+- Vérification de la présence des trois fichiers CSV.
+- Lecture des données avec Python.
+
+### Étape 2 — Transformation
+
+- Préparation des données avant leur insertion.
+- Conversion des valeurs selon les types attendus.
+- Contrôle des doublons.
+
+### Étape 3 — Chargement
+
+- Création de la base SQLite.
+- Création des tables et des relations.
+- Importation des magasins et des produits.
+- Chargement des transactions commerciales.
+
+### Étape 4 — Analyse
+
+Les requêtes SQL permettent de calculer :
+
+- Le chiffre d'affaires global.
+- Le chiffre d'affaires par produit.
+- Le chiffre d'affaires par ville.
+- Les quantités vendues.
+
+## 6. Exécution et persistance
+
+Le pipeline est exécuté dans un conteneur Docker configuré avec Docker Compose.
+
+Commande de lancement :
+
+```bash
+docker compose up --build
+```
+
+Le volume Docker permet de conserver la base SQLite dans le dossier `data/` du projet.
+
+La séparation entre le code Python, les sources CSV et les requêtes SQL facilite la maintenance et l'évolution du projet.
+
+## 7. Résultats et validation
+
+L'exécution du pipeline a permis de traiter :
+
+- 7 magasins.
+- 5 produits.
+- 30 ventes.
+- 122 unités vendues.
+- 5 268,78 € de chiffre d'affaires.
+
+Le mécanisme de détection des doublons a également été vérifié lors d'une seconde exécution.
+
+---
+
+**Projet : Analyse des ventes d'une PME**
+
+**Formation : Data Engineer — Wild Code School**
