@@ -4,6 +4,7 @@
 -- ==================================================
 
 -- 1. Remove previous analysis results
+
 DELETE FROM resultats_analyse
 WHERE type_analyse IN (
     'chiffre_affaires_total',
@@ -24,7 +25,7 @@ INSERT INTO resultats_analyse (
 SELECT
     'chiffre_affaires_total',
     'Tous magasins',
-    ROUND(SUM(v.quantite * p.prix), 2)
+    COALESCE(ROUND(SUM(v.quantite * p.prix), 2), 0)
 FROM ventes v
 JOIN produits p
     ON v.id_reference_produit = p.id_reference_produit;
