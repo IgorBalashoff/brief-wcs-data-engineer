@@ -1,75 +1,166 @@
-# Note d'analyse — Ventes d'une PME
+# Note d'analyse – Projet Data Engineer WCS
 
-## 1. Objectif
+## 1. Contexte et objectif
 
-L'objectif de cette analyse est d'évaluer les performances commerciales de l'entreprise à partir des données de ventes, des produits et des magasins.
+Ce projet consiste à mettre en place un pipeline ETL permettant de collecter, intégrer, stocker et analyser des données commerciales provenant de trois fichiers CSV hébergés sur Google Sheets :
 
-## 2. Périmètre des données
+- `magasins.csv` : informations sur les magasins ;
+- `produits.csv` : catalogue des produits, prix et stocks ;
+- `ventes.csv` : historique des ventes.
 
-L'analyse porte sur :
+L'objectif est d'automatiser le traitement des données et de produire des indicateurs permettant d'analyser l'activité commerciale.
 
-- 7 magasins
-- 5 produits
-- 30 transactions
-- 122 unités vendues
-- Période étudiée : du 27 mai au 25 juin 2023
+## 2. Données utilisées
 
-## 3. Chiffre d'affaires global
+Les données sources comprennent :
 
-Le chiffre d'affaires total calculé est de 5 268,78 €.
+| Fichier | Nombre de lignes | Informations principales |
+|---|---:|---|
+| magasins.csv | 7 | Identifiant, ville, nombre de salariés |
+| produits.csv | 5 | Référence, nom, prix, stock |
+| ventes.csv | 30 | Date, produit, quantité, magasin |
 
-Ce résultat est obtenu en multipliant les quantités vendues par les prix des produits, puis en additionnant les montants.
+La période couverte par les ventes va du 27 mai 2023 au 25 juin 2023.
 
-## 4. Analyse par produit
+Les fichiers sources ne contiennent pas de colonne `Région`. Une correspondance entre les villes et les régions administratives françaises a donc été ajoutée dans le script Python afin de permettre une analyse régionale.
 
-Le Produit D génère le chiffre d'affaires le plus élevé avec 1 679,79 €.
+## 3. Méthodologie
 
-Il est suivi par :
+Le traitement repose sur un pipeline ETL automatisé.
 
-- Produit E : 1 399,65 €
-- Produit A : 1 199,76 €
-- Produit B : 539,73 €
-- Produit C : 449,85 €
+### 3.1 Extraction
 
-Le Produit D représente le principal contributeur au chiffre d'affaires.
+Les trois fichiers CSV sont téléchargés directement depuis Google Sheets à l'aide de requêtes HTTP en Python avec la bibliothèque `Requests`.
 
-## 5. Analyse géographique
+### 3.2 Transformation
 
-Lyon présente le chiffre d'affaires le plus élevé avec 1 059,79 €.
+Les données sont lues et préparées avant leur insertion dans la base de données.
 
-Marseille arrive en deuxième position avec 1 009,73 €.
+Les principales opérations sont :
 
-Les autres villes sont :
+- lecture et traitement des fichiers CSV ;
+- association des magasins à leur région ;
+- calcul d'une empreinte SHA-256 pour chaque vente ;
+- identification des ventes déjà présentes dans la base.
 
-- Bordeaux : 829,81 €
-- Paris : 799,80 €
-- Nantes : 739,83 €
-- Strasbourg : 579,89 €
-- Lille : 249,93 €
+### 3.3 Chargement
 
-## 6. Qualité et fiabilité des données
+Les données sont intégrées dans une base SQLite comprenant les tables :
 
-Les contrôles réalisés montrent :
+- `magasins` ;
+- `produits` ;
+- `ventes` ;
+- `resultats_analyse`.
 
-- La présence des trois fichiers CSV.
-- La correspondance des références produits et magasins.
-- L'importation des 30 transactions.
-- L'absence de doublons lors du premier import.
-- L'absence de nouvelles transactions lors du deuxième import.
+La contrainte d'unicité sur l'empreinte SHA-256 permet d'éviter l'importation de ventes en double.
 
-Le pipeline ETL a été exécuté avec succès en environnement local et dans Docker.
+### 3.4 Analyse SQL
+
+Après le chargement, le fichier `analysis.sql` est exécuté automatiquement.
+
+Les résultats sont enregistrés dans la table `resultats_analyse`.
+
+## 4. Résultats de l'analyse
+
+### 4.1 Chiffre d'affaires total
+
+Le chiffre d'affaires calculé sur l'ensemble des ventes est de :
+
+5 268,78 €
+
+La formule utilisée est :
+
+`SUM(quantite * prix)`
+
+### 4.2 Chiffre d'affaires par produit
+
+| Produit | Chiffre d'affaires |
+|---|---:|
+| Produit D | 1 679,79 € |
+| Produit E | 1 399,65 € |
+| Produit A | 1 199,76 € |
+| Produit B | 539,73 € |
+| Produit C | 449,85 € |
+| Total | 5 268,78 € |
+
+Le produit D génère le chiffre d'affaires le plus élevé, avec 1 679,79 €. Il est suivi des produits E et A.
+
+Les produits D, E et A représentent ensemble environ 81,3 % du chiffre d'affaires total.
+
+### 4.3 Chiffre d'affaires par région
+
+| Région | Chiffre d'affaires |
+|---|---:|
+| Auvergne-Rhône-Alpes | 1 059,79 € |
+| Provence-Alpes-Côte d'Azur | 1 009,73 € |
+| Nouvelle-Aquitaine | 829,81 € |
+| Île-de-France | 799,80 € |
+| Pays de la Loire | 739,83 € |
+| Grand Est | 579,89 € |
+| Hauts-de-France | 249,93 € |
+| Total | 5 268,78 € |
+
+Les régions Auvergne-Rhône-Alpes et Provence-Alpes-Côte d'Azur présentent les chiffres d'affaires les plus élevés dans le jeu de données étudié.
+
+Les Hauts-de-France enregistrent le chiffre d'affaires le plus faible.
+
+## 5. Contrôles et validation technique
+
+Plusieurs contrôles ont été réalisés après l'exécution du pipeline.
+
+| Contrôle | Résultat |
+|---|---:|
+| Nombre de magasins | 7 |
+| Nombre de produits | 5 |
+| Nombre de ventes | 30 |
+| Résultats d'analyse enregistrés | 13 |
+| Erreurs de clés étrangères | 0 |
+
+Le pipeline a également été exécuté plusieurs fois afin de vérifier son comportement.
+
+Lors de la deuxième exécution :
+
+- 0 nouvelle vente importée ;
+- 30 ventes identifiées comme déjà présentes ;
+- aucun doublon supplémentaire créé ;
+- les résultats des analyses SQL ont été recalculés correctement.
+
+Ces tests confirment le caractère répétable du traitement et le bon fonctionnement de la déduplication.
+
+## 6. Interprétation et enseignements
+
+L'analyse met en évidence plusieurs tendances :
+
+- Le chiffre d'affaires est principalement porté par trois produits : D, E et A.
+- Les régions Auvergne-Rhône-Alpes et Provence-Alpes-Côte d'Azur arrivent en tête du chiffre d'affaires.
+- Les écarts entre les régions peuvent constituer une piste pour approfondir l'analyse commerciale.
+
+Ces résultats décrivent uniquement le jeu de données fourni. Ils ne permettent pas, à eux seuls, de conclure sur la performance globale ou durable des magasins.
 
 ## 7. Limites de l'analyse
 
-Deux limites sont identifiées :
+Certaines limites doivent être prises en compte dans l'interprétation des résultats.
 
-1. Le fichier des magasins contient une colonne `Ville`, mais aucune colonne `Région`. L'analyse géographique est donc réalisée par ville.
-2. Le fichier des ventes ne contient pas de prix historique. Le chiffre d'affaires est calculé à partir du prix actuel présent dans le fichier des produits.
+Absence d'historique des prix
+
+Le fichier des ventes ne contient pas le prix appliqué au moment de chaque transaction. Le chiffre d'affaires est donc calculé à partir du prix actuellement présent dans la table `produits`.
+
+Les montants obtenus constituent une estimation basée sur les prix disponibles, et non une reconstitution garantie du chiffre d'affaires historique.
+
+Enrichissement géographique
+
+Les régions ont été ajoutées à partir d'une correspondance entre les villes et les régions françaises dans le script Python. Cette information n'est pas présente dans les fichiers sources.
+
+Taille et période du jeu de données
+
+L'analyse repose sur 30 ventes et couvre une période d'environ un mois. Les résultats doivent donc être interprétés avec prudence et ne permettent pas d'établir des tendances annuelles.
 
 ## 8. Conclusion
 
-Le projet démontre la mise en place d'un pipeline ETL fonctionnel utilisant Python, SQLite, SQL et Docker.
+Ce projet a permis de concevoir et de tester un pipeline ETL automatisé avec Python, Docker, Docker Compose et SQLite.
 
-L'analyse permet d'identifier le produit et la ville qui contribuent le plus au chiffre d'affaires.
+La solution assure la collecte des données depuis Google Sheets, leur transformation, leur stockage, la déduplication des ventes et l'exécution automatique des analyses SQL.
 
-Le Produit D et la ville de Lyon présentent les meilleures performances commerciales sur la période étudiée.
+Les contrôles réalisés confirment la cohérence des données chargées et la répétabilité du pipeline.
+
+Ce travail met en pratique plusieurs compétences essentielles du métier de Data Engineer : ingestion de données, transformation, modélisation relationnelle, automatisation, conteneurisation, SQL et contrôle de la qualité des données.

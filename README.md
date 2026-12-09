@@ -30,8 +30,8 @@ Les données sont récupérées directement depuis les sources distantes via HTT
 
 Le projet repose sur deux services :
 
-- app : télécharge les sources CSV, transforme les données et les charge dans SQLite.
-- database : fournit un environnement SQLite CLI pour consulter et vérifier la base de données.
+- `app` : télécharge les sources CSV, transforme les données, les charge dans SQLite et exécute les analyses SQL.
+- `database` : fournit un environnement SQLite CLI pour consulter et vérifier la base de données.
 
 Les deux conteneurs accèdent au même fichier SQLite grâce à un volume partagé.
 
@@ -53,23 +53,31 @@ Brief-WCS/
 ├── Dockerfile.database
 ├── docker-compose.yml
 ├── architecture.md
+├── MCD.md
 ├── NOTE_ANALYSE.md
 ├── .gitignore
 └── README.md
 ```
+
 ## 4. Pipeline ETL
 
-Le pipeline ETL est développé en Python et comprend les étapes suivantes :
+Le pipeline ETL est développé en Python et automatise l'ensemble du processus de traitement des données.
+
+Il comprend les étapes suivantes :
 
 1. Extraction (Extract) : téléchargement des trois fichiers CSV depuis Google Sheets via HTTP avec la bibliothèque Requests.
 2. Initialisation : création de la base de données SQLite et des tables nécessaires.
-3. Transformation (Transform) : conversion des valeurs selon les types attendus et préparation des données.
+3. Transformation (Transform) : préparation des données et enrichissement des magasins avec leur région administrative française.
 4. Contrôle qualité : génération d'une empreinte SHA-256 pour identifier les transactions en double.
 5. Chargement (Load) : importation des magasins, des produits et des ventes dans la base SQLite.
+6. Analyse SQL automatisée : exécution du fichier `sql/analysis.sql` directement depuis le script Python.
+7. Stockage des résultats : enregistrement automatique des indicateurs calculés dans la table `resultats_analyse`.
 
-Le mécanisme `INSERT OR IGNORE` associé à une contrainte d'unicité permet d'éviter la réimportation des transactions déjà présentes.
+Le mécanisme `INSERT OR IGNORE`, associé à une contrainte d'unicité sur l'empreinte SHA-256, permet d'éviter la réimportation des transactions déjà présentes.
 
-Le pipeline garantit ainsi une exécution reproductible.
+Le script `main.py` orchestre toutes les étapes du processus. L'analyse SQL est exécutée automatiquement après l'importation des données, sans intervention manuelle.
+
+Le pipeline garantit ainsi une exécution reproductible et idempotente : plusieurs exécutions successives ne créent pas de doublons et actualisent les résultats analytiques.
 
 ## 5. Résultats de l'analyse
 
@@ -79,6 +87,7 @@ L'analyse porte sur les données commerciales suivantes :
 - 5 produits
 - 30 ventes
 - 122 unités vendues
+- Période analysée : du 27 mai 2023 au 25 juin 2023
 
 ### Chiffre d'affaires global
 
@@ -93,22 +102,30 @@ L'analyse porte sur les données commerciales suivantes :
 | Produit A | 1 199,76 € |
 | Produit B | 539,73 € |
 | Produit C | 449,85 € |
+| Total | 5 268,78 € |
 
-Le Produit D représente la première contribution au chiffre d'affaires, suivi des Produits E et A.
+Le produit D représente la première contribution au chiffre d'affaires, suivi des produits E et A.
 
-### Chiffre d'affaires par ville
+Les trois premiers produits représentent environ 81,3 % du chiffre d'affaires total.
 
-| Ville | Chiffre d'affaires |
+### Chiffre d'affaires par région
+
+| Région | Chiffre d'affaires |
 |---|---:|
-| Lyon | 1 059,79 € |
-| Marseille | 1 009,73 € |
-| Bordeaux | 829,81 € |
-| Paris | 799,80 € |
-| Nantes | 739,83 € |
-| Strasbourg | 579,89 € |
-| Lille | 249,93 € |
+| Auvergne-Rhône-Alpes | 1 059,79 € |
+| Provence-Alpes-Côte d'Azur | 1 009,73 € |
+| Nouvelle-Aquitaine | 829,81 € |
+| Île-de-France | 799,80 € |
+| Pays de la Loire | 739,83 € |
+| Grand Est | 579,89 € |
+| Hauts-de-France | 249,93 € |
+| Total | 5 268,78 € |
 
-Lyon et Marseille enregistrent les chiffres d'affaires les plus élevés.
+Les régions Auvergne-Rhône-Alpes et Provence-Alpes-Côte d'Azur enregistrent les chiffres d'affaires les plus élevés.
+
+Les Hauts-de-France présentent le chiffre d'affaires le plus faible.
+
+Remarque : les régions ne figurent pas dans les données sources. Elles sont ajoutées par le script Python à partir d'une correspondance entre les villes et les régions françaises.
 
 ## 6. Exécution du projet avec Docker
 
@@ -150,7 +167,7 @@ docker compose down
 
 La base SQLite est conservée dans le dossier `data/` grâce au volume partagé configuré dans `docker-compose.yml`.
 
-Note technique : SQLite est une base de données embarquée qui fonctionne à partir d'un fichier. Le service `database` fournit un environnement de consultation SQLite CLI ; il ne constitue pas un serveur SQL autonome accessible par réseau.
+Note technique : SQLite est une base de données embarquée qui fonctionne à partir d'un fichier. Le service `database` fournit un environnement de consultation SQLite CLI ; il ne constitue pas un serveur SQL autonome accessible par réseau. Aucun port SQL n'est donc exposé.
 
 ## 7. Tests et contrôle qualité
 
@@ -163,9 +180,11 @@ Résultats des tests :
 - 5 produits importés.
 - 30 ventes présentes dans la base.
 - 30 doublons ignorés lors d'une nouvelle exécution.
+- 13 résultats d'analyse enregistrés dans `resultats_analyse`.
 - Vérification des quatre tables SQLite.
 - Accès à la base depuis le conteneur `database`.
 - Exécution réussie du pipeline dans le conteneur `app`.
+- Aucune erreur détectée lors du contrôle des clés étrangères.
 
 Ces tests confirment le bon fonctionnement du processus d'importation, la persistance des données et la prévention des doublons.
 
@@ -173,8 +192,9 @@ Ces tests confirment le bon fonctionnement du processus d'importation, la persis
 
 ### Limites des données sources
 
-- Le fichier des magasins contient une colonne `Ville`, mais aucune colonne `Région`. L'analyse géographique est donc limitée à l'échelle des villes.
+- Le fichier des magasins contient une colonne `Ville`, mais aucune colonne `Région`. Les régions sont donc ajoutées par enrichissement dans le script Python.
 - Le fichier des ventes ne contient pas de prix de vente historique. Le chiffre d'affaires est calculé à partir du prix présent dans la table des produits.
+- Le jeu de données couvre une période limitée et comprend seulement 30 ventes. Les résultats ne permettent pas de tirer des conclusions sur les tendances commerciales à long terme.
 
 ### Perspectives d'évolution
 
@@ -182,6 +202,7 @@ Ces tests confirment le bon fonctionnement du processus d'importation, la persis
 - Automatiser l'exécution périodique du pipeline.
 - Ajouter des contrôles de qualité des données plus avancés.
 - Étendre l'analyse avec de nouveaux indicateurs commerciaux.
+- Intégrer un historique des prix afin de calculer plus précisément le chiffre d'affaires historique.
 
 ---
 

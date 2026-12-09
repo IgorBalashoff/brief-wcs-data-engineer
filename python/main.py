@@ -14,6 +14,7 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = BASE_DIR / "data"
 DB_PATH = DATA_DIR / "ventes.db"
+SQL_PATH = BASE_DIR / "sql" / "analysis.sql"
 
 URLS = {
     "magasins": (
@@ -38,12 +39,27 @@ URLS = {
 
 
 # ==================================================
+# 1.1. FRENCH REGIONS REFERENCE
+# ==================================================
+
+REGIONS_BY_CITY = {
+    "Lyon": "Auvergne-Rhône-Alpes",
+    "Marseille": "Provence-Alpes-Côte d'Azur",
+    "Bordeaux": "Nouvelle-Aquitaine",
+    "Paris": "Île-de-France",
+    "Nantes": "Pays de la Loire",
+    "Strasbourg": "Grand Est",
+    "Lille": "Hauts-de-France"
+}
+
+
+# ==================================================
 # 2. COLLECT CSV DATA THROUGH HTTP
 # ==================================================
 
 def fetch_csv(url, source_name):
 
-    print(f"Downloading {source_name} from source URL...")
+    print(f"\nDownloading {source_name} from source URL...")
 
     response = requests.get(url, timeout=30)
     response.raise_for_status()
@@ -69,9 +85,26 @@ def create_database(connection):
         CREATE TABLE IF NOT EXISTS magasins (
             id_magasin INTEGER PRIMARY KEY,
             ville TEXT NOT NULL,
+            region TEXT,
             nombre_salaries INTEGER
         )
     """)
+
+    # Migration: add region column to existing databases
+    columns = [
+        row[1]
+        for row in cursor.execute(
+            "PRAGMA table_info(magasins)"
+        ).fetchall()
+    ]
+
+    if "region" not in columns:
+        cursor.execute("""
+            ALTER TABLE magasins
+            ADD COLUMN region TEXT
+        """)
+
+    print("Magasins table schema verified.")
 
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS produits (
@@ -109,7 +142,7 @@ def create_database(connection):
         )
     """)
 
-    print("Database and tables created.")
+    print("\nDatabase and tables created.")
 
 
 # ==================================================
@@ -120,26 +153,43 @@ def import_magasins(connection):
 
     reader = fetch_csv(URLS["magasins"], "Magasins")
 
+    unknown_cities = []
+
     for row in reader:
+
+        city = row["Ville"].strip()
+        region = REGIONS_BY_CITY.get(city)
+
+        if region is None:
+            unknown_cities.append(city)
 
         connection.execute("""
             INSERT INTO magasins (
                 id_magasin,
                 ville,
+                region,
                 nombre_salaries
             )
-            VALUES (?, ?, ?)
+            VALUES (?, ?, ?, ?)
 
             ON CONFLICT(id_magasin) DO UPDATE SET
                 ville = excluded.ville,
+                region = excluded.region,
                 nombre_salaries = excluded.nombre_salaries
         """, (
             int(row["ID Magasin"]),
-            row["Ville"].strip(),
+            city,
+            region,
             int(row["Nombre de salariés"])
         ))
 
-    print("Magasins imported.")
+    print("Magasins imported successfully.")
+
+    if unknown_cities:
+        print(
+            "WARNING: Unknown cities without region mapping:",
+            ", ".join(sorted(set(unknown_cities)))
+        )
 
 
 # ==================================================
@@ -172,7 +222,7 @@ def import_produits(connection):
             int(row["Stock"])
         ))
 
-    print("Produits imported.")
+    print("Produits imported successfully.")
 
 
 # ==================================================
@@ -228,14 +278,58 @@ def import_ventes(connection):
 
 
 # ==================================================
-# 7. MAIN ETL PIPELINE
+# 7. EXECUTE SQL ANALYSIS
+# ==================================================
+
+def execute_analysis(connection):
+
+    print("\nStarting SQL analysis...")
+
+    if not SQL_PATH.exists():
+        raise FileNotFoundError(
+            f"SQL analysis file not found: {SQL_PATH}"
+        )
+
+    with open(SQL_PATH, "r", encoding="utf-8") as file:
+        sql_script = file.read()
+
+    connection.executescript(sql_script)
+
+    results = connection.execute("""
+        SELECT
+            type_analyse,
+            dimension,
+            valeur
+        FROM resultats_analyse
+        ORDER BY type_analyse, valeur DESC
+    """).fetchall()
+
+    print("\n========== ANALYSIS RESULTS ==========")
+
+    for result in results:
+        print(
+            f"{result[0]} | "
+            f"{result[1]} | "
+            f"{result[2]:.2f} EUR"
+        )
+
+    print("======================================")
+    print("\nSQL analysis completed successfully.")
+
+
+# ==================================================
+# 8. MAIN ETL PIPELINE
 # ==================================================
 
 def main():
 
-    print("Starting ETL pipeline...")
+    print("\n======================================")
+    print("       WCS SALES ANALYSIS ETL")
+    print("======================================")
 
     DATA_DIR.mkdir(parents=True, exist_ok=True)
+
+    print("\nStarting ETL pipeline...")
 
     with sqlite3.connect(DB_PATH) as connection:
 
@@ -243,16 +337,22 @@ def main():
 
         create_database(connection)
 
+        # Extract and load source data
         import_magasins(connection)
         import_produits(connection)
         import_ventes(connection)
 
-    print("\nETL pipeline completed successfully!")
+        # Transform data and save analysis results
+        execute_analysis(connection)
+
+    print("\n======================================")
+    print("ETL PIPELINE COMPLETED SUCCESSFULLY!")
     print(f"Database location: {DB_PATH}")
+    print("======================================")
 
 
 # ==================================================
-# 8. EXECUTION
+# 9. EXECUTION
 # ==================================================
 
 if __name__ == "__main__":

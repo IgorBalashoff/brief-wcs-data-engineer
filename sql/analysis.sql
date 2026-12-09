@@ -1,14 +1,17 @@
 
 -- ==================================================
--- WCS PROJECT: SALES ANALYSIS
+-- WCS SALES ANALYSIS
+-- Total revenue, sales by product and by region
 -- ==================================================
 
--- 1. Remove previous analysis results
+
+-- 1. CLEAN PREVIOUS ANALYSIS RESULTS
 
 DELETE FROM resultats_analyse
 WHERE type_analyse IN (
     'chiffre_affaires_total',
     'ventes_par_produit',
+    'ventes_par_region',
     'ventes_par_ville'
 );
 
@@ -24,8 +27,8 @@ INSERT INTO resultats_analyse (
 )
 SELECT
     'chiffre_affaires_total',
-    'Tous magasins',
-    COALESCE(ROUND(SUM(v.quantite * p.prix), 2), 0)
+    'Toutes les ventes',
+    ROUND(SUM(v.quantite * p.prix), 2)
 FROM ventes v
 JOIN produits p
     ON v.id_reference_produit = p.id_reference_produit;
@@ -42,16 +45,20 @@ INSERT INTO resultats_analyse (
 )
 SELECT
     'ventes_par_produit',
-    p.nom,
+    p.nom || ' (' || p.id_reference_produit || ')',
     ROUND(SUM(v.quantite * p.prix), 2)
 FROM ventes v
 JOIN produits p
     ON v.id_reference_produit = p.id_reference_produit
-GROUP BY p.nom;
+GROUP BY
+    p.id_reference_produit,
+    p.nom
+ORDER BY
+    SUM(v.quantite * p.prix) DESC;
 
 
 -- ==================================================
--- 4. SALES BY CITY
+-- 4. SALES BY REGION
 -- ==================================================
 
 INSERT INTO resultats_analyse (
@@ -60,15 +67,18 @@ INSERT INTO resultats_analyse (
     valeur
 )
 SELECT
-    'ventes_par_ville',
-    m.ville,
+    'ventes_par_region',
+    COALESCE(m.region, 'Région inconnue'),
     ROUND(SUM(v.quantite * p.prix), 2)
 FROM ventes v
 JOIN produits p
     ON v.id_reference_produit = p.id_reference_produit
 JOIN magasins m
     ON v.id_magasin = m.id_magasin
-GROUP BY m.ville;
+GROUP BY
+    COALESCE(m.region, 'Région inconnue')
+ORDER BY
+    SUM(v.quantite * p.prix) DESC;
 
 
 -- ==================================================
@@ -78,6 +88,9 @@ GROUP BY m.ville;
 SELECT
     type_analyse,
     dimension,
-    valeur
+    valeur,
+    date_calcul
 FROM resultats_analyse
-ORDER BY type_analyse, valeur DESC;
+ORDER BY
+    type_analyse,
+    valeur DESC;
