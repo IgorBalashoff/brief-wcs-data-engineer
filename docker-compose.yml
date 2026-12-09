@@ -1,8 +1,20 @@
 
 services:
+  database:
+    build:
+      context: .
+      dockerfile: Dockerfile.database
+    container_name: wcs_sqlite_database
+    volumes:
+      - ./data:/data
+    restart: "no"
+
   app:
     build: .
     container_name: wcs_sales_analysis
     volumes:
       - ./data:/app/data
+    depends_on:
+      database:
+        condition: service_started
     restart: "no"

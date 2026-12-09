@@ -2,38 +2,59 @@
 import csv
 import sqlite3
 import hashlib
+import io
+import requests
 from pathlib import Path
 
 
 # ==================================================
-# 1. PROJECT PATHS
+# 1. PROJECT PATHS AND SOURCE URLS
 # ==================================================
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = BASE_DIR / "data"
-
-MAGASINS_FILE = DATA_DIR / "magasins.csv"
-PRODUITS_FILE = DATA_DIR / "produits.csv"
-VENTES_FILE = DATA_DIR / "ventes.csv"
-
 DB_PATH = DATA_DIR / "ventes.db"
 
+URLS = {
+    "magasins": (
+        "https://docs.google.com/spreadsheets/d/e/"
+        "2PACX-1vSawI56WBC64foMT9pKCiY594fBZk9Lyj8_bxfgmq-"
+        "8ck_jw1Z49qDeMatCWqBxehEVoM6U1zdYx73V/pub"
+        "?gid=714623615&single=true&output=csv"
+    ),
+    "produits": (
+        "https://docs.google.com/spreadsheets/d/e/"
+        "2PACX-1vSawI56WBC64foMT9pKCiY594fBZk9Lyj8_bxfgmq-"
+        "8ck_jw1Z49qDeMatCWqBxehEVoM6U1zdYx73V/pub"
+        "?gid=0&single=true&output=csv"
+    ),
+    "ventes": (
+        "https://docs.google.com/spreadsheets/d/e/"
+        "2PACX-1vSawI56WBC64foMT9pKCiY594fBZk9Lyj8_bxfgmq-"
+        "8ck_jw1Z49qDeMatCWqBxehEVoM6U1zdYx73V/pub"
+        "?gid=760830694&single=true&output=csv"
+    )
+}
+
 
 # ==================================================
-# 2. CHECK SOURCE FILES
+# 2. COLLECT CSV DATA THROUGH HTTP
 # ==================================================
 
-def check_files():
+def fetch_csv(url, source_name):
 
-    files = [MAGASINS_FILE, PRODUITS_FILE, VENTES_FILE]
+    print(f"Downloading {source_name} from source URL...")
 
-    for file_path in files:
-        if not file_path.exists():
-            raise FileNotFoundError(
-                f"File not found: {file_path}"
-            )
+    response = requests.get(url, timeout=30)
+    response.raise_for_status()
 
-    print("All source CSV files found.")
+    response.encoding = "utf-8-sig"
+
+    reader = csv.DictReader(io.StringIO(response.text))
+
+    print(f"{source_name} successfully downloaded.")
+
+    return reader
 
 
 # ==================================================
@@ -97,33 +118,26 @@ def create_database(connection):
 
 def import_magasins(connection):
 
-    with open(
-        MAGASINS_FILE,
-        mode="r",
-        encoding="utf-8-sig",
-        newline=""
-    ) as file:
+    reader = fetch_csv(URLS["magasins"], "Magasins")
 
-        reader = csv.DictReader(file)
+    for row in reader:
 
-        for row in reader:
+        connection.execute("""
+            INSERT INTO magasins (
+                id_magasin,
+                ville,
+                nombre_salaries
+            )
+            VALUES (?, ?, ?)
 
-            connection.execute("""
-                INSERT INTO magasins (
-                    id_magasin,
-                    ville,
-                    nombre_salaries
-                )
-                VALUES (?, ?, ?)
-
-                ON CONFLICT(id_magasin) DO UPDATE SET
-                    ville = excluded.ville,
-                    nombre_salaries = excluded.nombre_salaries
-            """, (
-                int(row["ID Magasin"]),
-                row["Ville"].strip(),
-                int(row["Nombre de salariés"])
-            ))
+            ON CONFLICT(id_magasin) DO UPDATE SET
+                ville = excluded.ville,
+                nombre_salaries = excluded.nombre_salaries
+        """, (
+            int(row["ID Magasin"]),
+            row["Ville"].strip(),
+            int(row["Nombre de salariés"])
+        ))
 
     print("Magasins imported.")
 
@@ -134,36 +148,29 @@ def import_magasins(connection):
 
 def import_produits(connection):
 
-    with open(
-        PRODUITS_FILE,
-        mode="r",
-        encoding="utf-8-sig",
-        newline=""
-    ) as file:
+    reader = fetch_csv(URLS["produits"], "Produits")
 
-        reader = csv.DictReader(file)
+    for row in reader:
 
-        for row in reader:
+        connection.execute("""
+            INSERT INTO produits (
+                id_reference_produit,
+                nom,
+                prix,
+                stock
+            )
+            VALUES (?, ?, ?, ?)
 
-            connection.execute("""
-                INSERT INTO produits (
-                    id_reference_produit,
-                    nom,
-                    prix,
-                    stock
-                )
-                VALUES (?, ?, ?, ?)
-
-                ON CONFLICT(id_reference_produit) DO UPDATE SET
-                    nom = excluded.nom,
-                    prix = excluded.prix,
-                    stock = excluded.stock
-            """, (
-                row["ID Référence produit"].strip(),
-                row["Nom"].strip(),
-                float(row["Prix"]),
-                int(row["Stock"])
-            ))
+            ON CONFLICT(id_reference_produit) DO UPDATE SET
+                nom = excluded.nom,
+                prix = excluded.prix,
+                stock = excluded.stock
+        """, (
+            row["ID Référence produit"].strip(),
+            row["Nom"].strip(),
+            float(row["Prix"]),
+            int(row["Stock"])
+        ))
 
     print("Produits imported.")
 
@@ -177,52 +184,44 @@ def import_ventes(connection):
     imported = 0
     duplicates = 0
 
-    with open(
-        VENTES_FILE,
-        mode="r",
-        encoding="utf-8-sig",
-        newline=""
-    ) as file:
+    reader = fetch_csv(URLS["ventes"], "Ventes")
 
-        reader = csv.DictReader(file)
+    for row in reader:
 
-        for row in reader:
+        date = row["Date"].strip()
+        product = row["ID Référence produit"].strip()
+        quantity = int(row["Quantité"])
+        magasin = int(row["ID Magasin"])
 
-            date = row["Date"].strip()
-            product = row["ID Référence produit"].strip()
-            quantity = int(row["Quantité"])
-            magasin = int(row["ID Magasin"])
+        source_record = (
+            f"{date}|{product}|{quantity}|{magasin}"
+        )
 
-            # Generate a unique hash for each source row
-            source_record = (
-                f"{date}|{product}|{quantity}|{magasin}"
-            )
+        source_hash = hashlib.sha256(
+            source_record.encode("utf-8")
+        ).hexdigest()
 
-            source_hash = hashlib.sha256(
-                source_record.encode("utf-8")
-            ).hexdigest()
-
-            cursor = connection.execute("""
-                INSERT OR IGNORE INTO ventes (
-                    date,
-                    id_reference_produit,
-                    quantite,
-                    id_magasin,
-                    source_hash
-                )
-                VALUES (?, ?, ?, ?, ?)
-            """, (
+        cursor = connection.execute("""
+            INSERT OR IGNORE INTO ventes (
                 date,
-                product,
-                quantity,
-                magasin,
+                id_reference_produit,
+                quantite,
+                id_magasin,
                 source_hash
-            ))
+            )
+            VALUES (?, ?, ?, ?, ?)
+        """, (
+            date,
+            product,
+            quantity,
+            magasin,
+            source_hash
+        ))
 
-            if cursor.rowcount == 1:
-                imported += 1
-            else:
-                duplicates += 1
+        if cursor.rowcount == 1:
+            imported += 1
+        else:
+            duplicates += 1
 
     print(f"New sales imported: {imported}")
     print(f"Duplicate sales ignored: {duplicates}")
@@ -236,7 +235,7 @@ def main():
 
     print("Starting ETL pipeline...")
 
-    check_files()
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
 
     with sqlite3.connect(DB_PATH) as connection:
 
